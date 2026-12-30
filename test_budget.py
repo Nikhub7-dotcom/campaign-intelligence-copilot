@@ -70,3 +70,14 @@ def test_hybrid_and_fallback(ledger, monkeypatch):
         result = client.post("/ask", json={**payload, "use_ai": False}).json()
         assert result["mode"] == "Rules"
         assert len(result["data"]["rows"]) == 5
+
+
+def test_render_ingress(monkeypatch):
+    monkeypatch.setenv("RENDER", "true")
+    request = SimpleNamespace(client=None, headers={
+        "cf-connecting-ip": "192.0.2.1", "x-forwarded-for": "192.0.2.1, 192.0.2.2"})
+    before = budget.visitor_id(request)
+    request.headers["x-forwarded-for"] = "192.0.2.1, 192.0.2.3"
+    assert budget.visitor_id(request) == before
+    request.headers["cf-connecting-ip"] = "192.0.2.4"
+    assert budget.visitor_id(request) != before

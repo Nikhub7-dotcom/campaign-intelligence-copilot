@@ -1,8 +1,9 @@
 import os
 from contextlib import asynccontextmanager
-from secrets import compare_digest
+from secrets import compare_digest, token_hex
+import re
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -46,14 +47,22 @@ class Question(BaseModel):
 
 
 @app.post("/ask")
-def ask(body: Question, request: Request):
+def ask(body: Question, request: Request, response: Response):
     token = os.getenv("APP_TOKEN")
     if body.use_ai and token and not compare_digest(request.headers.get("authorization", "").encode(),
                                     f"Bearer {token}".encode()):
         raise HTTPException(401, "Enter your access token.")
+    visitor = visitor_id(request)
+    if os.getenv("QUOTA_URL"):
+        session = request.cookies.get("campaign_session", "")
+        if not re.fullmatch("[a-f0-9]{32}", session):
+            session = token_hex(16)
+            response.set_cookie("campaign_session", session, max_age=3600, httponly=True,
+                                secure=True, samesite="strict")
+        visitor += ":" + session
     try:
         result = workflow.invoke({"question": body.question, "use_ai": body.use_ai,
-                                  "visitor": visitor_id(request)})
+                                  "visitor": visitor})
         result.pop("visitor", None)
         return result
     except BudgetExceeded as exc:

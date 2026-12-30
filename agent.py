@@ -98,6 +98,8 @@ def classify(s):
                  "Never output SQL."),
                 ("human", s["question"])])
             plan = Plan(**Intent.model_validate(plan).model_dump(), month=named[0] if named else None)
+            if re.search(r"\b(recommend|improve|should|advice|optimize)\b", s["question"], re.I):
+                plan.intent = "hybrid"
             if plan.month:
                 plan.group = "ad_group"
             return {"plan": plan, "mode": "Groq"}

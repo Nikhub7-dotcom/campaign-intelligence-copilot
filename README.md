@@ -89,9 +89,9 @@ Run `docker compose exec web python evaluate_groq.py` for the optional live eval
 
 ## Model usage
 
-Standard reports and file analysis use no Groq calls. The live app offers an optional Ask Groq checkbox. A question uses one call to plan and may use one additional call for advice. Failed attempts count. The server reserves calls atomically in the configured quota store, enforcing 4 per IP per rolling minute and 100 shared per rolling 24 hours. A blocked plan returns HTTP 429 with Retry-After. A blocked recommendation keeps the SQL result and retrieved notes. The browser offers standard reports when capacity is exhausted.
+Standard reports and file analysis use no Groq calls. The live app offers an optional Ask Groq checkbox. A question uses one call to plan and may use one additional call for advice. Failed attempts count. The server reserves calls atomically in the configured quota store, enforcing 4 per IP per rolling minute (also 4 per browser session on Render) and 100 shared per rolling 24 hours. A blocked plan returns HTTP 429 with Retry-After. A blocked recommendation keeps the SQL result and retrieved notes. The browser offers standard reports when capacity is exhausted.
 
-Keep APP_TOKEN for a private server. To permit shared AI on a public server set PUBLIC_DEMO=1 and leave APP_TOKEN unset. Configure GROQ_API_KEY only in the server secret store. Forwarded addresses are trusted only behind the configured hosting proxy. The ledger holds hashed addresses and timestamps. Use persistent PostgreSQL to retain the limit across redeployments. Replacing an ephemeral SQLite database resets the usage counters.
+Keep APP_TOKEN for a private server. To permit shared AI on a public server set PUBLIC_DEMO=1 and leave APP_TOKEN unset. Configure GROQ_API_KEY only in the server secret store. Forwarded addresses are trusted only behind the configured hosting proxy. The ledger holds hashed addresses, short-lived random session identifiers and timestamps. The live app uses an HTTP-only one-hour cookie to keep a stable browser limit when addresses change. Use persistent PostgreSQL to retain the limit across redeployments. Replacing an ephemeral SQLite database resets the usage counters.
 
 ## Cloud deployment
 

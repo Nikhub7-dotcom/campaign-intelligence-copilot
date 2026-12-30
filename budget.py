@@ -25,8 +25,11 @@ class BudgetExceeded(Exception):
 def visitor_id(request):
     address = request.client.host if request.client else "unknown"
     # Only use a forwarded address behind the configured ingress.
-    if (os.getenv("SPACE_ID") or os.getenv("RENDER")) and request.headers.get("x-forwarded-for"):
-        address = request.headers["x-forwarded-for"].split(",")[-1].strip()
+    if os.getenv("RENDER"):
+        # Render terminates public requests at Cloudflare before its load balancer.
+        chain = request.headers.get("x-forwarded-for", address).split(",")
+        address = request.headers.get("cf-connecting-ip") or chain[-2 if len(chain) > 1 else -1]
+        address = address.strip()
     try:
         address = str(ip_address(address))
     except ValueError:
@@ -38,8 +41,8 @@ def visitor_id(request):
 _SCRIPT = """
 local t = redis.call('TIME')
 local now = tonumber(t[1]) + tonumber(t[2])/1000000
-local limits = {100, 4}
-local windows = {86400, 60}
+local limits = {100, 4, 4}
+local windows = {86400, 60, 60}
 for i, key in ipairs(KEYS) do
     redis.call('ZREMRANGEBYSCORE', key, '-inf', now - windows[i])
     if redis.call('ZCARD', key) >= limits[i] then
@@ -65,8 +68,9 @@ def reserve(visitor, now=None):
     if os.getenv("QUOTA_URL"):
         from redis.exceptions import RedisError
         try:
-            delay = quota_store().eval(_SCRIPT, 2, "campaign:all", "campaign:ip:" + visitor,
-                                       secrets.token_hex(16))
+            ip, _, session = visitor.partition(":")
+            delay = quota_store().eval(_SCRIPT, 3, "campaign:all", "campaign:ip:" + ip,
+                                       "campaign:session:" + (session or ip), secrets.token_hex(16))
         except RedisError as exc:
             # Keep standard reports available without allowing unmetered requests.
             raise BudgetExceeded(60) from exc
