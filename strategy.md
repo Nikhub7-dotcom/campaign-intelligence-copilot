@@ -1,6 +1,8 @@
-CTR | Click-through rate is clicks divided by impressions, expressed as a percentage. For low CTR, test one new creative against the current ad with the same audience and budget.
-CPC | Cost per click is spend divided by clicks. For high CPC, inspect search terms or placements and test tighter targeting while monitoring conversion quality.
-CPM | Cost per thousand impressions is spend divided by impressions times 1,000. For high CPM, test broader audiences and check reach before increasing bids.
-ROAS | Return on ad spend is attributed revenue divided by spend. Before scaling the highest ROAS campaign, check margin and attribution, then test a small budget increase against a holdout.
-Spend | Compare spend with budget pacing. Check return on ad spend before moving budget between campaigns.
-Revenue | Check attribution windows and refunds before using revenue to allocate budget. Compare incremental sales against a control.
+CTR | Google Ads · Clickthrough rate | https://support.google.com/google-ads/answer/2615875?hl=en | CTR is clicks divided by impressions, expressed as a percentage. Compare ad relevance within similar search contexts.
+CPC | Google Ads · Cost per click | https://support.google.com/google-ads/answer/116495?hl=en | Average CPC divides spend by clicks. A low price per click alone does not establish conversion quality.
+CPM | Google Ads · Cost per thousand impressions | https://support.google.com/google-ads/answer/6310?hl=en | CPM measures spend per thousand impressions. Here it is a calculated comparison, not evidence of the campaign's bidding method.
+ROAS | Google Ads · Target ROAS | https://support.google.com/google-ads/answer/6268637?hl=en | ROAS divides attributed revenue by spend. Check conversion values and margins before increasing budget.
+Spend | Kaggle · Cost field | https://www.kaggle.com/datasets/marceaxl82/shopping-mall-paid-search-campaign-dataset | Spend sums the recorded Cost column. Budget targets are unavailable.
+Revenue | Kaggle · Revenue field | https://www.kaggle.com/datasets/marceaxl82/shopping-mall-paid-search-campaign-dataset | Revenue sums recorded advertising income. Sale Amount is a separate field.
+Experiment | Google Ads · Campaign experiments | https://support.google.com/google-ads/answer/7281575?hl=en | Test one change against the current campaign before shifting budget. Compare the chosen metric between the two arms.
+Targeting | Google Ads · Search terms report | https://support.google.com/google-ads/answer/2472708?hl=en | Review actual search terms for irrelevant queries before adjusting targeting. This requires a separate search terms export.

@@ -33,8 +33,11 @@ def tokens(s):
     return re.findall(r"[a-z]+", s.lower())
 
 
-docs = [Document(page_content=line, metadata={"source": f"strategy.md L{i}"})
-        for i, line in enumerate(Path(__file__).with_name("strategy.md").read_text().splitlines(), 1)]
+docs = []
+for line in Path(__file__).with_name("strategy.md").read_text(encoding="utf-8").splitlines():
+    topic, title, url, body = line.split(" | ")
+    docs.append(Document(page_content=topic + " | " + body,
+                         metadata={"source": title, "url": url, "topic": topic.lower()}))
 index = BM25Okapi([tokens(d.page_content) for d in docs])
 model = None
 if os.getenv("GROQ_API_KEY"):
@@ -43,7 +46,7 @@ if os.getenv("GROQ_API_KEY"):
 
 
 def local(q):
-    q = q.lower()
+    q = q.lower().replace("cost per thousand impressions", "cpm")
     aliases = {"click through rate": "ctr", "cost per click": "cpc",
                "cost per thousand": "cpm", "return on ad spend": "roas"}
     for phrase, key in aliases.items():
@@ -51,7 +54,7 @@ def local(q):
     found = [m for m in metrics if m in tokens(q)]
     if len(found) != 1:
         raise ValueError("Ask for one metric per question — CTR, CPC, CPM, ROAS, spend or revenue.")
-    group = "month" if re.search("monthly|trend|by month|over time|which month", q) else "ad_group"
+    group = "month" if re.search("monthly|trend|by month|over time|which month|each month|per month|across months", q) else "ad_group"
     names = [n for n in months if n.lower() in tokens(q)]
     if len(names) > 1:
         raise ValueError("Choose one month or compare all months.")
@@ -83,8 +86,13 @@ def classify(s):
 def retrieve(s):
     p = s["plan"]
     scores = index.get_scores(tokens(s["question"]) + [p.metric] * 4)
-    doc = docs[int(scores.argmax())]
-    return {"sources": [{"source": doc.metadata["source"], "text": doc.page_content}]}
+    candidates = [i for i, doc in enumerate(docs)
+                  if doc.metadata["topic"] in {p.metric, "experiment", "targeting"}]
+    primary = next(i for i in candidates if docs[i].metadata["topic"] == p.metric)
+    selected = [primary]
+    if p.intent == "hybrid":
+        selected.append(max((i for i in candidates if i != primary), key=lambda i: scores[i]))
+    return {"sources": [{**docs[i].metadata, "text": docs[i].page_content} for i in selected]}
 
 
 def analyze(s):
@@ -97,7 +105,9 @@ def analyze(s):
         def describe(r):
             return f"{r['label']} ({r['value']:,.2f}{unit})"
         result = f"{p.metric.upper()} "
-        if p.group == "month":
+        if len(rows) == 1:
+            result += f"was {describe(rows[0])}."
+        elif p.group == "month":
             high = max(rows, key=lambda r: r["value"])
             low = min(rows, key=lambda r: r["value"])
             result += f"peaked in {describe(high)} and was lowest in {describe(low)}."

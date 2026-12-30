@@ -19,23 +19,33 @@ h2{margin:0 auto 0 0;font-size:21px}#bars{margin-top:20px;max-height:400px;overf
 .bar b{text-align:right}.bar span{background:#eff3ee;border-radius:4px}.bar i{display:block;height:22px;background:#26917a;border-radius:4px}
 .bar:first-child i{background:#075e50}details{margin-top:16px;font-size:14px}pre{white-space:pre-wrap;overflow-wrap:anywhere}#status{margin:12px 0}#token{width:142px;font-size:12px}
 [hidden]{display:none!important}@media(max-width:740px){section{grid-template-columns:1fr}main,header{padding:15px}article{padding:15px}.bar{grid-template-columns:94px 1fr 74px}}
+a{color:#126453;text-underline-offset:3px}aside a{color:#c5fa90}#source p{font-size:14px}#source a{display:block;margin:12px 0 4px}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px}.kpis div{padding:14px 18px;background:white;border:1px solid #dde4dd;border-radius:14px}.kpis strong{display:block;font-size:clamp(20px,2.2vw,28px);letter-spacing:-.04em}.kpis small{text-transform:uppercase}aside p{font-size:16px}#examples{margin-bottom:12px}#q{max-width:100%}.bar div{overflow-wrap:anywhere}@media(max-width:600px){.kpis{grid-template-columns:1fr 1fr}#q{width:100%;flex-basis:100%}}
 </style></head>
 <body><header><i>▂▅▇</i><b>Campaign Intelligence Copilot</b><small><a href="https://www.kaggle.com/datasets/marceaxl82/shopping-mall-paid-search-campaign-dataset">KAGGLE · PAID SEARCH · 2021</a></small><input id="token" type="password" placeholder="Access token" aria-label="Access token"></header>
 <main><h1>Paid search performance</h1>
-<form><input id="q" required maxlength="400" aria-label="Campaign question" value="Which month had the highest ROAS and what should I test next?"><button>Ask ↗</button></form>
+<div class="kpis" aria-label="Full campaign totals"><div><small>Impressions</small><strong>2,674,699</strong></div><div><small>Clicks</small><strong>924,503</strong></div><div><small>Ad groups</small><strong>40</strong></div><div><small>Period · 2021</small><strong>Jul – Nov</strong></div></div>
+<div id="preview"></div><form><input id="q" required maxlength="400" aria-label="Campaign question" value="Which month had the highest ROAS and what should I test next?"><button>Ask ↗</button></form>
 <div class="row" id="examples"></div><div id="status" role="status"></div>
 <section hidden><article><div class="row"><h2></h2><select aria-label="Chart order"><option>Default order</option><option>Highest first</option><option>Lowest first</option></select></div>
 <small id="dates"></small><div id="bars"></div><details><summary>View executed SQL</summary><pre></pre></details></article>
 <aside><small>ANALYST NOTES</small><p></p><details><summary>Strategy evidence</summary><div id="source"></div></details></aside></section><p><small>One anonymized US shopping mall campaign · 190 records · 40 ad groups · July–November 2021. Monetary values use the original source units. Recommendations are hypotheses. <a href="https://support.google.com/google-ads/answer/7281575">Experiment guidance</a></small></p></main>
 <script>
-const el=s=>document.querySelector(s), q=el('#q'), statusLine=el('#status')
-let result, request=0
+const el=s=>document.querySelector(s), statusLine=el('#status')
+let q=el('#q'),result, request=0
 function ask(t){q.value=t;el('form').requestSubmit()}
+if(window.previewReports){
+ el('#token').remove()
+ el('#preview').innerHTML='<small>PORTFOLIO DEMO · Precomputed SQL reports · <a href="https://github.com/Nikhub7-dotcom/campaign-intelligence-copilot">View source and run the live API ↗</a></small>'
+ const list=document.createElement('select')
+ list.id='q';list.setAttribute('aria-label','Choose a report')
+ for(const title of Object.keys(window.previewReports))list.add(new Option(title,title))
+ q.replaceWith(list);q=list;q.onchange=()=>el('form').requestSubmit();el('form button').textContent='View ↗'
+}
 for(const t of ['CTR by ad group in October','Monthly CPC','How should I improve CPM?','Define ROAS']){
  const b=document.createElement('button');b.textContent=t;b.onclick=()=>ask(t);el('#examples').append(b)
 }
 function chart(){
- const {data,plan:p}=result, rows=[...data.rows], order=el('select').selectedIndex
+ const {data,plan:p}=result, rows=[...data.rows], order=el('article select').selectedIndex
  if(order)rows.sort((a,b)=>(a.value-b.value)*(order===1?-1:1))
  const max=Math.max(...rows.map(r=>r.value),.01)
  el('#bars').replaceChildren()
@@ -49,11 +59,11 @@ function chart(){
  else {b.title='Highlight ad group';b.onclick=()=>b.style.background=b.style.background?'':'#d6f5dd'}
  el('#bars').append(b)
  }}
-el('select').onchange=chart
+el('article select').onchange=chart
 el('form').onsubmit=async e=>{
  e.preventDefault();const n=++request;statusLine.textContent='Checking campaign data…';el('section').hidden=true
  try{
- const res=await fetch('/ask',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+el('#token').value},body:JSON.stringify({question:q.value})})
+ const res=window.previewReports?new Response(JSON.stringify(window.previewReports[q.value])):await fetch('/ask',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+el('#token').value},body:JSON.stringify({question:q.value})})
  const x=await res.json();if(n!==request)return
  if(!res.ok)throw Error(typeof x.detail==='string'?x.detail:'Check your question and try again.')
  result=x;const p=x.plan
@@ -62,9 +72,13 @@ el('form').onsubmit=async e=>{
  if(x.data){
  el('h2').textContent=p.metric.toUpperCase()+' by '+p.group.replace('_',' ')
  el('#dates').textContent=(p.month||x.data.start+' — '+x.data.end)+(p.group==='month'?' 2021 · Select a month for ad groups':' 2021 · Source monetary units')
- el('pre').textContent=x.data.sql;el('select').selectedIndex=0;chart()}
+ el('pre').textContent=x.data.sql;el('article select').selectedIndex=0;chart()}
  el('aside p').textContent=x.answer;el('aside details').hidden=!x.sources
- el('#source').textContent=(x.sources||[]).map(d=>d.source+' · '+d.text).join(' ')
+ el('#source').replaceChildren()
+ for(const d of x.sources||[]){
+ const link=document.createElement('a');link.href=d.url;link.textContent=d.source+' ↗';link.target='_blank';link.rel='noopener'
+ el('#source').append(link,document.createTextNode(d.text))
+ }
  el('section').hidden=false
  }catch(err){if(n===request)statusLine.textContent=err.message}
 }
