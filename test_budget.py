@@ -12,6 +12,7 @@ from main import app
 
 @pytest.fixture
 def ledger(tmp_path, monkeypatch):
+    monkeypatch.delenv("QUOTA_URL", raising=False)
     db = create_engine("sqlite:///" + str(tmp_path / "quota.db"))
     budget.calls.create(db)
     monkeypatch.setattr(budget, "engine", db)

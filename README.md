@@ -1,12 +1,14 @@
 # Campaign Intelligence Copilot
 
-[Interactive portfolio](https://nikhub7-dotcom.github.io/campaign-intelligence-copilot/) · [Test pipeline](https://github.com/Nikhub7-dotcom/campaign-intelligence-copilot/actions) · [Mobile preview](docs/mobile.png)
+[Live AI dashboard](https://campaign-intelligence-copilot.onrender.com/) · [Interactive portfolio](https://nikhub7-dotcom.github.io/campaign-intelligence-copilot/) · [Test pipeline](https://github.com/Nikhub7-dotcom/campaign-intelligence-copilot/actions) · [Mobile preview](docs/mobile.png)
 
 ## Analyze your own campaigns
 
 Open **Analyze your own campaign CSV** on the dashboard. Download the blank template, export a single currency's data and select the file. Required columns are Campaign (or Ad Group), Impressions, Clicks, Cost (or Spend), and Revenue. Use plain nonnegative numbers, up to 20,000 rows, 1,000 groups and 2 MB. Totals use ratios of sums. Undefined ratios show a dash. Processing happens entirely in the tab and Clear removes the table. Questions in the separate report area always refer to the Kaggle dataset.
 
-The public demo lets you explore 51 saved reports generated from the original data. For free-text questions, start the FastAPI service below. Groq is optional.
+The Render app serves FastAPI and the dashboard together. The free service can take a minute to wake up. It uses the same CSV snapshot with SQLite and a separate, private Render Key Value store for rate limits. Free Key Value is memory-only, so its own restarts can reset limits. The Docker Compose stack uses PostgreSQL for both reports and rate limiting.
+
+The GitHub Pages demo lets you explore 51 saved reports generated from the original data. For free-text questions, start the FastAPI service below. Groq is optional.
 
 ![Monthly ROAS chart and analysis](docs/dashboard.png)
 
@@ -87,12 +89,14 @@ Run `docker compose exec web python evaluate_groq.py` for the optional live eval
 
 ## Model usage
 
-Standard reports and file analysis use no Groq calls. The live app offers an optional Ask Groq checkbox. A question uses one call to plan and may use one additional call for advice. Failed attempts count. The server reserves calls transactionally in the configured database, enforcing 4 per IP per rolling minute and 100 shared per rolling 24 hours. A blocked plan returns HTTP 429 with Retry-After. A blocked recommendation keeps the SQL result and retrieved notes. The browser offers standard reports when capacity is exhausted.
+Standard reports and file analysis use no Groq calls. The live app offers an optional Ask Groq checkbox. A question uses one call to plan and may use one additional call for advice. Failed attempts count. The server reserves calls atomically in the configured quota store, enforcing 4 per IP per rolling minute and 100 shared per rolling 24 hours. A blocked plan returns HTTP 429 with Retry-After. A blocked recommendation keeps the SQL result and retrieved notes. The browser offers standard reports when capacity is exhausted.
 
 Keep APP_TOKEN for a private server. To permit shared AI on a public server set PUBLIC_DEMO=1 and leave APP_TOKEN unset. Configure GROQ_API_KEY only in the server secret store. Forwarded addresses are trusted only behind the configured hosting proxy. The ledger holds hashed addresses and timestamps. Use persistent PostgreSQL to retain the limit across redeployments. Replacing an ephemeral SQLite database resets the usage counters.
 
 ## Cloud deployment
 
-Connect this repository to a Railway project with a PostgreSQL service. Set the web service DATABASE_URL to the PostgreSQL service's private connection URL. Build with the Dockerfile. Railway supplies PORT. Set the health path to /health and generate an HTTPS domain. Verify the endpoint reports postgresql and compare the opening chart with October's ROAS above.
+For Render, choose a Docker web service with /health as the health check. Set PUBLIC_DEMO=1, GROQ_MODEL=openai/gpt-oss-20b, and secret GROQ_API_KEY. Set QUOTA_URL to a private Redis-compatible URL. The app binds to PORT. Deploy a reviewed commit manually after CI passes.
+
+Alternatively, connect this repository to a Railway project with a PostgreSQL service. Set the web service DATABASE_URL to the PostgreSQL service's private connection URL. Build with the Dockerfile. Railway supplies PORT. Set the health path to /health and generate an HTTPS domain. Verify the endpoint reports postgresql and compare the opening chart with October's ROAS above.
 
 For an open portfolio demo leave Groq disabled. For private Groq previews configure GROQ_API_KEY, GROQ_MODEL and APP_TOKEN as service secrets. Add rate limits and individual authentication before offering shared paid inference. Review hosting charges before provisioning resources.

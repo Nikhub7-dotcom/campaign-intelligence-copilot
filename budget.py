@@ -3,6 +3,8 @@ import hashlib
 import math
 import os
 import time
+import secrets
+from functools import lru_cache
 from ipaddress import ip_address
 
 import sqlalchemy as sa
@@ -32,7 +34,45 @@ def visitor_id(request):
     return hashlib.sha256(address.encode()).hexdigest()
 
 
+# The whole check and reservation runs atomically on the private quota store.
+_SCRIPT = """
+local t = redis.call('TIME')
+local now = tonumber(t[1]) + tonumber(t[2])/1000000
+local limits = {100, 4}
+local windows = {86400, 60}
+for i, key in ipairs(KEYS) do
+    redis.call('ZREMRANGEBYSCORE', key, '-inf', now - windows[i])
+    if redis.call('ZCARD', key) >= limits[i] then
+        local earliest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+        return math.max(1, math.ceil(tonumber(earliest[2]) + windows[i] - now))
+    end
+end
+for i, key in ipairs(KEYS) do
+    redis.call('ZADD', key, now, ARGV[1])
+    redis.call('EXPIRE', key, windows[i] + 1)
+end
+return 0
+"""
+
+
+@lru_cache
+def quota_store():
+    from redis import Redis
+    return Redis.from_url(os.environ["QUOTA_URL"], socket_timeout=3, socket_connect_timeout=3)
+
+
 def reserve(visitor, now=None):
+    if os.getenv("QUOTA_URL"):
+        from redis.exceptions import RedisError
+        try:
+            delay = quota_store().eval(_SCRIPT, 2, "campaign:all", "campaign:ip:" + visitor,
+                                       secrets.token_hex(16))
+        except RedisError as exc:
+            # Keep standard reports available without allowing unmetered requests.
+            raise BudgetExceeded(60) from exc
+        if delay:
+            raise BudgetExceeded(delay)
+        return
     with engine.begin() as db:
         if engine.dialect.name == "postgresql":
             db.execute(sa.text("SELECT pg_advisory_xact_lock(71824)"))

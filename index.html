@@ -99,7 +99,7 @@ let q=el('#q'),result, request=0
 function ask(t){q.value=t;el('form').requestSubmit()}
 if(window.previewReports){
  el('#token').remove()
- el('#preview').innerHTML='<small>PORTFOLIO DEMO · Precomputed SQL reports · <a href="https://github.com/Nikhub7-dotcom/campaign-intelligence-copilot">View source and run the live API ↗</a></small>'
+ el('#preview').innerHTML='<small><a href="https://campaign-intelligence-copilot.onrender.com/">Open live AI copilot ↗</a> · Saved SQL reports · <a href="https://github.com/Nikhub7-dotcom/campaign-intelligence-copilot">View source and run the live API ↗</a></small>'
  const list=document.createElement('select')
  list.id='q';list.setAttribute('aria-label','Choose a report')
  for(const title of Object.keys(window.previewReports))list.add(new Option(title,title))
@@ -152,6 +152,7 @@ if(!window.previewReports){
  el('#token').hidden=true
  fetch('/config').then(r=>r.json()).then(c=>{
   el('#options').hidden=!c.ai
+  el('#ai').checked=c.ai&&!c.locked
   el('#token').hidden=!c.locked
   if(c.locked)el('#options').append(' Enter the app token above to enable AI.')
  })
