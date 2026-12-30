@@ -67,7 +67,7 @@ el('form').onsubmit=async e=>{
  const x=await res.json();if(n!==request)return
  if(!res.ok)throw Error(typeof x.detail==='string'?x.detail:'Check your question and try again.')
  result=x;const p=x.plan
- statusLine.textContent=[x.mode,p.intent,p.month].filter(Boolean).join(' · ')
+ statusLine.textContent=[x.mode,x.fallback_reason==='RateLimitError'?'Groq rate limit reached':'',p.intent,p.month,x.recommendation_mode?'Groq suggestion':''].filter(Boolean).join(' · ')
  el('article').hidden=!x.data;el('section').style.gridTemplateColumns=x.data?'':'1fr'
  if(x.data){
  el('h2').textContent=p.metric.toUpperCase()+' by '+p.group.replace('_',' ')

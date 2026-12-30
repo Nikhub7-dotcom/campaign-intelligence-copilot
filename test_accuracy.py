@@ -32,6 +32,10 @@ def setup_data():
 def test_question(monkeypatch, question, metric, group, month):
     monkeypatch.setattr(agent, "model", None)
     actual = agent.workflow.invoke({"question": question})
+    compare_result(actual, metric, group, month)
+
+
+def compare_result(actual, metric, group, month):
     expected = defaultdict(lambda: [0, 0, 0, 0])
     with open("final_shop_6modata.csv", newline="") as source:
         for record in csv.DictReader(source):

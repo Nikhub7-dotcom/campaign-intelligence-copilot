@@ -6,17 +6,20 @@ from typing import Literal, TypedDict
 from langchain_core.documents import Document
 from langchain_groq import ChatGroq
 from langgraph.graph import END, START, StateGraph
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 from rank_bm25 import BM25Okapi
 
 from db import months, metrics, report
 
 
-class Plan(BaseModel):
+class Intent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     intent: Literal["analytics", "strategy", "hybrid"]
     metric: Literal["ctr", "cpm", "cpc", "roas", "spend", "revenue"]
     group: Literal["ad_group", "month"]
+
+
+class Plan(Intent):
     month: Literal["July", "August", "September", "October", "November"] | None = None
 
 
@@ -27,6 +30,8 @@ class State(TypedDict, total=False):
     data: dict
     sources: list
     answer: str
+    recommendation_mode: str
+    fallback_reason: str
 
 
 def tokens(s):
@@ -41,8 +46,8 @@ for line in Path(__file__).with_name("strategy.md").read_text(encoding="utf-8").
 index = BM25Okapi([tokens(d.page_content) for d in docs])
 model = None
 if os.getenv("GROQ_API_KEY"):
-    model = ChatGroq(model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
-                     temperature=0, timeout=12, max_retries=0)
+    model = ChatGroq(model=os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
+                     temperature=0, reasoning_effort="low", max_tokens=600, timeout=12, max_retries=0)
 
 
 def local(q):
@@ -70,17 +75,30 @@ def local(q):
 def classify(s):
     if re.search(r"\b(daily|days?|weeks?|weekly|channel[s]?|yesterday|today|last month|january|february|march|april|may|june|december|20(?!21)\d\d)\b", s["question"], re.I):
         raise ValueError("Only monthly paid search data from July to November 2021 is available.")
+    if re.search(r"\b(conversions?|cpa|profit|roi|customers?|facebook|tiktok|instagram|meta|yoy|forecast)\b", s["question"], re.I):
+        raise ValueError("This report supports paid search CTR, CPC, CPM, ROAS, spend and revenue only.")
+    if len(set(tokens(s["question"])).intersection(metrics)) > 1:
+        raise ValueError("Ask for one metric at a time.")
+    named = [name for name in months if name.lower() in tokens(s["question"])]
+    if len(named) > 1:
+        raise ValueError("Choose one month or compare all months.")
+    reason = ""
     if model:
         try:
-            plan = model.with_structured_output(Plan, method="function_calling").invoke([
+            plan = model.with_structured_output(Intent, method="json_schema", strict=True).invoke([
                 ("system", "Plan one advertising report. Use strategy for definitions, hybrid "
                  "for recommendations using numbers, analytics for results. Default to "
-                 "all months by ad_group. Filter only an explicitly named month. Never output SQL."),
+                 "all months by ad_group. Use group month only for trends or comparisons across months. "
+                 "For a single named month use group ad_group as the grouping. "
+                 "Never output SQL."),
                 ("human", s["question"])])
-            return {"plan": Plan.model_validate(plan), "mode": "Groq"}
-        except Exception:
-            pass
-    return {"plan": local(s["question"]), "mode": "Rules fallback" if model else "Rules"}
+            plan = Plan(**Intent.model_validate(plan).model_dump(), month=named[0] if named else None)
+            if plan.month:
+                plan.group = "ad_group"
+            return {"plan": plan, "mode": "Groq"}
+        except Exception as exc:
+            reason = type(exc).__name__
+    return {"plan": local(s["question"]), "fallback_reason": reason, "mode": "Rules fallback" if model else "Rules"}
 
 
 def retrieve(s):
@@ -122,10 +140,10 @@ def analyze(s):
         try:
             advice = model.invoke([
                 ("system", "Write one specific next experiment based only on this measured "
-                 "summary and playbook. Do not claim causality or invent figures."),
+                 "summary and playbook. One short sentence without digits, dates, numbers or percentages. Do not claim causality."),
                 ("human", result + " " + evidence)]).content
-            if isinstance(advice, str) and not re.search(r"\d", advice):
-                return {"answer": result + " " + advice}
+            if isinstance(advice, str) and advice.strip() and not re.search(r"\d", advice):
+                return {"answer": result + " " + advice, "recommendation_mode": "Groq"}
         except Exception:
             pass
     return {"answer": (result + " " + evidence).strip()}

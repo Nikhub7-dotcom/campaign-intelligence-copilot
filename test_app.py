@@ -53,3 +53,15 @@ def test_weighted_ctr(client):
         july = conn.execute(sa.select(sa.func.sum(c.clicks),
             sa.func.sum(c.impressions)).where(c.month == 7)).one()
     assert result["data"]["rows"][0]["value"] == round(100 * july[0] / july[1], 2)
+
+
+@pytest.mark.parametrize("query", ["Compare CPC and CTR", "Show profit", "Facebook CTR",
+                                   "Daily ROAS", "Compare July and August revenue"])
+def test_scope(client, query):
+    assert ask(client, query).status_code == 422
+
+
+def test_sources(client):
+    body = ask(client, "How should I improve ROAS?").json()
+    assert len(body["sources"]) == 2
+    assert body["sources"][0]["url"].startswith("https://support.google.com/")
