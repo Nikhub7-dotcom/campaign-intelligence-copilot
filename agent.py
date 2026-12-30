@@ -1,0 +1,134 @@
+import os
+import re
+from pathlib import Path
+from typing import Literal, TypedDict
+
+from langchain_core.documents import Document
+from langchain_groq import ChatGroq
+from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel, ConfigDict, Field
+from rank_bm25 import BM25Okapi
+
+from db import months, metrics, report
+
+
+class Plan(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    intent: Literal["analytics", "strategy", "hybrid"]
+    metric: Literal["ctr", "cpm", "cpc", "roas", "spend", "revenue"]
+    group: Literal["ad_group", "month"]
+    month: Literal["July", "August", "September", "October", "November"] | None = None
+
+
+class State(TypedDict, total=False):
+    question: str
+    plan: Plan
+    mode: str
+    data: dict
+    sources: list
+    answer: str
+
+
+def tokens(s):
+    return re.findall(r"[a-z]+", s.lower())
+
+
+docs = [Document(page_content=line, metadata={"source": f"strategy.md L{i}"})
+        for i, line in enumerate(Path(__file__).with_name("strategy.md").read_text().splitlines(), 1)]
+index = BM25Okapi([tokens(d.page_content) for d in docs])
+model = None
+if os.getenv("GROQ_API_KEY"):
+    model = ChatGroq(model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+                     temperature=0, timeout=12, max_retries=0)
+
+
+def local(q):
+    q = q.lower()
+    aliases = {"click through rate": "ctr", "cost per click": "cpc",
+               "cost per thousand": "cpm", "return on ad spend": "roas"}
+    for phrase, key in aliases.items():
+        q = q.replace("-", " ").replace(phrase, key)
+    found = [m for m in metrics if m in tokens(q)]
+    if len(found) != 1:
+        raise ValueError("Ask for one metric per question — CTR, CPC, CPM, ROAS, spend or revenue.")
+    group = "month" if re.search("monthly|trend|by month|over time|which month", q) else "ad_group"
+    names = [n for n in months if n.lower() in tokens(q)]
+    if len(names) > 1:
+        raise ValueError("Choose one month or compare all months.")
+    intent = "analytics"
+    if re.search("recommend|improve|optimi|why|scale|advice|strategy|should", q):
+        intent = "hybrid"
+    if re.search(r"define|meaning|formula|what does|^what is \w+\??$|how to ", q):
+        intent = "strategy"
+    return Plan(intent=intent, metric=found[0], group=group,
+                month=names[0] if names else None)
+
+
+def classify(s):
+    if re.search(r"\b(daily|days?|weeks?|weekly|channel[s]?|yesterday|today|last month|january|february|march|april|may|june|december|20(?!21)\d\d)\b", s["question"], re.I):
+        raise ValueError("Only monthly paid search data from July to November 2021 is available.")
+    if model:
+        try:
+            plan = model.with_structured_output(Plan, method="function_calling").invoke([
+                ("system", "Plan one advertising report. Use strategy for definitions, hybrid "
+                 "for recommendations using numbers, analytics for results. Default to "
+                 "all months by ad_group. Filter only an explicitly named month. Never output SQL."),
+                ("human", s["question"])])
+            return {"plan": Plan.model_validate(plan), "mode": "Groq"}
+        except Exception:
+            pass
+    return {"plan": local(s["question"]), "mode": "Rules fallback" if model else "Rules"}
+
+
+def retrieve(s):
+    p = s["plan"]
+    scores = index.get_scores(tokens(s["question"]) + [p.metric] * 4)
+    doc = docs[int(scores.argmax())]
+    return {"sources": [{"source": doc.metadata["source"], "text": doc.page_content}]}
+
+
+def analyze(s):
+    p = s["plan"]
+    rows = s.get("data", {}).get("rows", [])
+    evidence = " ".join(d["text"].split("| ")[-1] for d in s.get("sources", []))
+    result = ""
+    if rows:
+        unit = {"ctr": "%", "roas": "×"}.get(p.metric, "")
+        def describe(r):
+            return f"{r['label']} ({r['value']:,.2f}{unit})"
+        result = f"{p.metric.upper()} "
+        if p.group == "month":
+            high = max(rows, key=lambda r: r["value"])
+            low = min(rows, key=lambda r: r["value"])
+            result += f"peaked in {describe(high)} and was lowest in {describe(low)}."
+        else:
+            result += f"for {describe(rows[0])}"
+            if len(rows) > 1:
+                result += f" ranks first, compared with {describe(rows[-1])} at the other end"
+            result += "."
+    elif "data" in s:
+        result = "No measurable results for that selection."
+    if s["mode"] == "Groq" and evidence and rows:
+        try:
+            advice = model.invoke([
+                ("system", "Write one specific next experiment based only on this measured "
+                 "summary and playbook. Do not claim causality or invent figures."),
+                ("human", result + " " + evidence)]).content
+            if isinstance(advice, str) and not re.search(r"\d", advice):
+                return {"answer": result + " " + advice}
+        except Exception:
+            pass
+    return {"answer": (result + " " + evidence).strip()}
+
+
+graph = StateGraph(State)
+graph.add_node("classify", classify)
+graph.add_node("query", lambda s: {"data": report(s["plan"])})
+graph.add_node("retrieve", retrieve)
+graph.add_node("analyze", analyze)
+graph.add_edge(START, "classify")
+graph.add_conditional_edges("classify", lambda s: "retrieve" if s["plan"].intent == "strategy" else "query")
+graph.add_conditional_edges("query", lambda s: "retrieve" if s["plan"].intent == "hybrid" else "analyze")
+graph.add_edge("retrieve", "analyze")
+graph.add_edge("analyze", END)
+workflow = graph.compile()

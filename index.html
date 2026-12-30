@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campaign Intelligence Copilot</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f1;color:#172e2a;font:15px/1.55 system-ui}
+main,header{max-width:1040px;margin:auto;padding:24px}header,.row,form{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #d5ddd6}header b{margin-right:auto}header i{background:#075f50;color:#cafe86;padding:7px 10px;border-radius:10px;letter-spacing:2px}
+h1{font-size:clamp(30px,5vw,50px);letter-spacing:-.055em;line-height:1.1;margin:16px 0 26px}
+input,button,select{font:inherit;color:inherit;background:white;border:1px solid #d4dcd6;border-radius:10px;padding:9px 14px;min-width:0}
+button,select,summary{cursor:pointer}button:hover,button:focus-visible{border-color:#00886b;background:#ebf8ea}
+form{background:white;padding:9px;border:1px solid #c9d6cb;border-radius:16px;box-shadow:0 4px 15px #12292008}
+#q{flex:1;border:none;width:100%;min-width:175px}form button,form button:hover{background:#076353;color:white;padding:12px 21px}
+#examples{margin:14px 0 28px;font-size:13px}#examples button{border-radius:30px}
+section{display:grid;grid-template-columns:1.45fr 1fr;gap:18px}article{background:white;padding:24px;border-radius:18px;min-width:0;border:1px solid #dde4dd}
+aside{background:#123e36;color:#f7fcf4;border-radius:18px;padding:26px;font-size:18px}
+small,#status{font-size:12px;font-weight:600;letter-spacing:.04em;color:#536e67}aside small{color:#c5fa90}
+h2{margin:0 auto 0 0;font-size:21px}#bars{margin-top:20px;max-height:400px;overflow:auto}
+.bar{display:grid;grid-template-columns:minmax(120px,42%) 1fr 83px;align-items:center;width:100%;border:1px solid transparent;text-align:left;font-size:13px;padding:10px 2px}
+.bar b{text-align:right}.bar span{background:#eff3ee;border-radius:4px}.bar i{display:block;height:22px;background:#26917a;border-radius:4px}
+.bar:first-child i{background:#075e50}details{margin-top:16px;font-size:14px}pre{white-space:pre-wrap;overflow-wrap:anywhere}#status{margin:12px 0}#token{width:142px;font-size:12px}
+[hidden]{display:none!important}@media(max-width:740px){section{grid-template-columns:1fr}main,header{padding:15px}article{padding:15px}.bar{grid-template-columns:94px 1fr 74px}}
+</style></head>
+<body><header><i>▂▅▇</i><b>Campaign Intelligence Copilot</b><small><a href="https://www.kaggle.com/datasets/marceaxl82/shopping-mall-paid-search-campaign-dataset">KAGGLE · PAID SEARCH · 2021</a></small><input id="token" type="password" placeholder="Access token" aria-label="Access token"></header>
+<main><h1>Paid search performance</h1>
+<form><input id="q" required maxlength="400" aria-label="Campaign question" value="Which month had the highest ROAS and what should I test next?"><button>Ask ↗</button></form>
+<div class="row" id="examples"></div><div id="status" role="status"></div>
+<section hidden><article><div class="row"><h2></h2><select aria-label="Chart order"><option>Default order</option><option>Highest first</option><option>Lowest first</option></select></div>
+<small id="dates"></small><div id="bars"></div><details><summary>View executed SQL</summary><pre></pre></details></article>
+<aside><small>ANALYST NOTES</small><p></p><details><summary>Strategy evidence</summary><div id="source"></div></details></aside></section><p><small>One anonymized US shopping mall campaign · 190 records · 40 ad groups · July–November 2021. Monetary values use the original source units. Recommendations are hypotheses. <a href="https://support.google.com/google-ads/answer/7281575">Experiment guidance</a></small></p></main>
+<script>
+const el=s=>document.querySelector(s), q=el('#q'), statusLine=el('#status')
+let result, request=0
+function ask(t){q.value=t;el('form').requestSubmit()}
+for(const t of ['CTR by ad group in October','Monthly CPC','How should I improve CPM?','Define ROAS']){
+ const b=document.createElement('button');b.textContent=t;b.onclick=()=>ask(t);el('#examples').append(b)
+}
+function chart(){
+ const {data,plan:p}=result, rows=[...data.rows], order=el('select').selectedIndex
+ if(order)rows.sort((a,b)=>(a.value-b.value)*(order===1?-1:1))
+ const max=Math.max(...rows.map(r=>r.value),.01)
+ el('#bars').replaceChildren()
+ for(const r of rows){
+ const b=document.createElement('button')
+ b.className='bar';b.innerHTML='<div></div><span><i></i></span><b></b>'
+ b.querySelector('div').textContent=r.label
+ b.querySelector('i').style.width=r.value/max*100+'%'
+ b.querySelector('b').textContent=p.metric==='ctr'?r.value+'%':p.metric==='roas'?r.value+'×':r.value.toLocaleString('en-US')
+ if(p.group==='month'){b.title='View ad groups';b.onclick=()=>ask(p.metric+' by ad group in '+r.label)}
+ else {b.title='Highlight ad group';b.onclick=()=>b.style.background=b.style.background?'':'#d6f5dd'}
+ el('#bars').append(b)
+ }}
+el('select').onchange=chart
+el('form').onsubmit=async e=>{
+ e.preventDefault();const n=++request;statusLine.textContent='Checking campaign data…';el('section').hidden=true
+ try{
+ const res=await fetch('/ask',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+el('#token').value},body:JSON.stringify({question:q.value})})
+ const x=await res.json();if(n!==request)return
+ if(!res.ok)throw Error(typeof x.detail==='string'?x.detail:'Check your question and try again.')
+ result=x;const p=x.plan
+ statusLine.textContent=[x.mode,p.intent,p.month].filter(Boolean).join(' · ')
+ el('article').hidden=!x.data;el('section').style.gridTemplateColumns=x.data?'':'1fr'
+ if(x.data){
+ el('h2').textContent=p.metric.toUpperCase()+' by '+p.group.replace('_',' ')
+ el('#dates').textContent=(p.month||x.data.start+' — '+x.data.end)+(p.group==='month'?' 2021 · Select a month for ad groups':' 2021 · Source monetary units')
+ el('pre').textContent=x.data.sql;el('select').selectedIndex=0;chart()}
+ el('aside p').textContent=x.answer;el('aside details').hidden=!x.sources
+ el('#source').textContent=(x.sources||[]).map(d=>d.source+' · '+d.text).join(' ')
+ el('section').hidden=false
+ }catch(err){if(n===request)statusLine.textContent=err.message}
+}
+el('form').requestSubmit()
+</script></body></html>
