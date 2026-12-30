@@ -20,10 +20,17 @@ h2{margin:0 auto 0 0;font-size:21px}#bars{margin-top:20px;max-height:400px;overf
 .bar:first-child i{background:#075e50}details{margin-top:16px;font-size:14px}pre{white-space:pre-wrap;overflow-wrap:anywhere}#status{margin:12px 0}#token{width:142px;font-size:12px}
 [hidden]{display:none!important}@media(max-width:740px){section{grid-template-columns:1fr}main,header{padding:15px}article{padding:15px}.bar{grid-template-columns:94px 1fr 74px}}
 a{color:#126453;text-underline-offset:3px}aside a{color:#c5fa90}#source p{font-size:14px}#source a{display:block;margin:12px 0 4px}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px}.kpis div{padding:14px 18px;background:white;border:1px solid #dde4dd;border-radius:14px}.kpis strong{display:block;font-size:clamp(20px,2.2vw,28px);letter-spacing:-.04em}.kpis small{text-transform:uppercase}aside p{font-size:16px}#examples{margin-bottom:12px}#q{max-width:100%}.bar div{overflow-wrap:anywhere}@media(max-width:600px){.kpis{grid-template-columns:1fr 1fr}#q{width:100%;flex-basis:100%}}
+#tools{margin-top:18px;padding:15px 18px;background:#e4efe7;border-radius:14px}#tools summary{font-weight:650}#tools input{max-width:100%}#tools table{border-collapse:collapse;width:100%;font-size:14px;background:white}td,th{text-align:right;padding:10px;border-bottom:1px solid #ddd;white-space:nowrap}td:first-child,th:first-child{text-align:left}#tools th{background:#133f35;color:white}#analysis{max-height:380px;overflow:auto}#options{margin:10px 0;color:#34544e;font-size:13px}#options label{font-weight:650}#options input{accent-color:#086353}#tools button{font-size:13px}#tools p{margin:9px 0}#token{max-width:100%}
 </style></head>
 <body><header><i>▂▅▇</i><b>Campaign Intelligence Copilot</b><small><a href="https://www.kaggle.com/datasets/marceaxl82/shopping-mall-paid-search-campaign-dataset">KAGGLE · PAID SEARCH · 2021</a></small><input id="token" type="password" placeholder="Access token" aria-label="Access token"></header>
 <main><h1>Paid search performance</h1>
 <div class="kpis" aria-label="Full campaign totals"><div><small>Impressions</small><strong>2,674,699</strong></div><div><small>Clicks</small><strong>924,503</strong></div><div><small>Ad groups</small><strong>40</strong></div><div><small>Period · 2021</small><strong>Jul – Nov</strong></div></div>
+<details id="tools"><summary>Analyze your own campaign CSV</summary>
+<p>Compare ad groups by spend, revenue, CTR, CPC, CPM and ROAS. Your file stays in this browser. Use one currency per file.</p>
+<small>CSV · up to 2 MB · Campaign or Ad Group, Impressions, Clicks, Cost or Spend, Revenue</small>
+<div class="row"><input id="csv" type="file" accept=".csv,text/csv" aria-label="Campaign CSV"><a download="campaign-template.csv" href="data:text/csv;charset=utf-8,Campaign%2CImpressions%2CClicks%2CCost%2CRevenue%0A">Download template</a><button id="clear">Clear</button></div>
+<p id="message" role="status"></p><div id="analysis"></div></details>
+<div id="options" hidden><label><input type="checkbox" id="ai"> Ask Groq</label> · 4 calls per minute per IP · 100 shared per 24 hours · Advice may use 2 calls. Only send public questions.</div>
 <div id="preview"></div><form><input id="q" required maxlength="400" aria-label="Campaign question" value="Which month had the highest ROAS and what should I test next?"><button>Ask ↗</button></form>
 <div class="row" id="examples"></div><div id="status" role="status"></div>
 <section hidden><article><div class="row"><h2></h2><select aria-label="Chart order"><option>Default order</option><option>Highest first</option><option>Lowest first</option></select></div>
@@ -31,6 +38,63 @@ a{color:#126453;text-underline-offset:3px}aside a{color:#c5fa90}#source p{font-s
 <aside><small>ANALYST NOTES</small><p></p><details><summary>Strategy evidence</summary><div id="source"></div></details></aside></section><p><small>One anonymized US shopping mall campaign · 190 records · 40 ad groups · July–November 2021. Monetary values use the original source units. Recommendations are hypotheses. <a href="https://support.google.com/google-ads/answer/7281575">Experiment guidance</a></small></p></main>
 <script>
 const el=s=>document.querySelector(s), statusLine=el('#status')
+function readCSV(text){
+ const rows=[];let row=[],field='',quoted=false
+ for(let i=0;i<text.length;i++){
+  const c=text[i]
+  if(c==='"'){
+   if(quoted&&text[i+1]==='"'){field+='"';i++}
+   else quoted=!quoted
+  }else if(!quoted&&(c===','||c==='\n')){
+   row.push(field.trim());field=''
+   if(c==='\n'){if(row.some(Boolean))rows.push(row);row=[]}
+  }else field+=c
+ }
+ if(quoted)throw Error('Unclosed quote in CSV.')
+ row.push(field.trim());if(row.some(Boolean))rows.push(row)
+ if(rows.length<2||rows.length>20001)throw Error('Use a header and 1 to 20,000 data rows.')
+ const names=rows.shift().map(v=>v.toLowerCase())
+ const ix=[['ad group','campaign'],['impressions'],['clicks'],['cost','spend'],['revenue']].map(keys=>names.findIndex(n=>keys.includes(n)))
+ if(ix.includes(-1))throw Error('Missing column. Check the template headers.')
+ const groups=new Map(), total=[0,0,0,0]
+ rows.forEach((r,i)=>{
+  const label=r[ix[0]]
+  if(!label||r.length!==names.length)throw Error('Check columns on row '+(i+2))
+  const sums=groups.get(label)||[0,0,0,0]
+  ix.slice(1).forEach((k,j)=>{
+   const value=Number(r[k])
+   if(!/^\d+(\.\d+)?$/.test(r[k])||!Number.isFinite(value)||value>1e12||(j<2&&!Number.isInteger(value)))throw Error('Invalid '+names[k]+' on row '+(i+2)+'. Use nonnegative numbers without currency signs.')
+   sums[j]+=value;total[j]+=value
+  })
+  groups.set(label,sums)
+ })
+ if(groups.size>1000)throw Error('Use no more than 1,000 groups.')
+ const table=document.createElement('table')
+ function line(values,tag='td'){
+  const row=table.insertRow()
+  for(const value of values){const cell=document.createElement(tag);cell.textContent=value;row.append(cell)}
+ }
+ line(['Campaign / group','Spend','Revenue','CTR','CPC','CPM','ROAS'],'th')
+ const format=n=>n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
+ const ratio=(a,b,suffix='')=>b?format(a/b)+suffix:'—'
+ for(const [label,[views,clicks,cost,sales]] of [['All rows',total],...[...groups].sort((a,b)=>b[1][2]-a[1][2])]){
+  line([label,format(cost),format(sales),ratio(100*clicks,views,'%'),ratio(cost,clicks),ratio(1000*cost,views),ratio(sales,cost,'×')])
+ }
+ el('#message').textContent=rows.length+' records · '+groups.size+' groups · Highest spend first · — means undefined'
+ el('#analysis').replaceChildren(table)
+}
+let fileVersion=0
+el('#clear').onclick=()=>{fileVersion++;el('#csv').value='';el('#analysis').replaceChildren();el('#message').textContent=''}
+el('#csv').onchange=async e=>{
+ const file=e.target.files[0], id=++fileVersion
+ el('#analysis').replaceChildren()
+ try{
+  if(!file)return
+  if(file.size>2*1024*1024)throw Error('Choose a CSV under 2 MB.')
+  const content=await file.text()
+  if(id===fileVersion)readCSV(content)
+ }catch(err){el('#message').textContent=err.message}
+}
 let q=el('#q'),result, request=0
 function ask(t){q.value=t;el('form').requestSubmit()}
 if(window.previewReports){
@@ -63,11 +127,12 @@ el('article select').onchange=chart
 el('form').onsubmit=async e=>{
  e.preventDefault();const n=++request;statusLine.textContent='Checking campaign data…';el('section').hidden=true
  try{
- const res=window.previewReports?new Response(JSON.stringify(window.previewReports[q.value])):await fetch('/ask',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+el('#token').value},body:JSON.stringify({question:q.value})})
+ const res=window.previewReports?new Response(JSON.stringify(window.previewReports[q.value])):await fetch('/ask',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+el('#token').value},body:JSON.stringify({question:q.value,use_ai:el('#ai').checked})})
  const x=await res.json();if(n!==request)return
+ if(res.status===429){el('#ai').checked=false;throw Error('AI limit reached. Ask again for a standard report or retry AI in '+res.headers.get('Retry-After')+' seconds.')}
  if(!res.ok)throw Error(typeof x.detail==='string'?x.detail:'Check your question and try again.')
  result=x;const p=x.plan
- statusLine.textContent=[x.mode,x.fallback_reason==='RateLimitError'?'Groq rate limit reached':'',p.intent,p.month,x.recommendation_mode?'Groq suggestion':''].filter(Boolean).join(' · ')
+ statusLine.textContent=[x.mode,x.retry_after?'Advice limit reached · showing source notes':'',x.fallback_reason==='RateLimitError'?'Groq rate limit reached':'',p.intent,p.month,x.recommendation_mode?'Groq suggestion':''].filter(Boolean).join(' · ')
  el('article').hidden=!x.data;el('section').style.gridTemplateColumns=x.data?'':'1fr'
  if(x.data){
  el('h2').textContent=p.metric.toUpperCase()+' by '+p.group.replace('_',' ')
@@ -83,4 +148,12 @@ el('form').onsubmit=async e=>{
  }catch(err){if(n===request)statusLine.textContent=err.message}
 }
 el('form').requestSubmit()
+if(!window.previewReports){
+ el('#token').hidden=true
+ fetch('/config').then(r=>r.json()).then(c=>{
+  el('#options').hidden=!c.ai
+  el('#token').hidden=!c.locked
+  if(c.locked)el('#options').append(' Enter the app token above to enable AI.')
+ })
+}
 </script></body></html>

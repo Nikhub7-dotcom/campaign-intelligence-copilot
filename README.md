@@ -2,6 +2,10 @@
 
 [Interactive portfolio](https://nikhub7-dotcom.github.io/campaign-intelligence-copilot/) · [Test pipeline](https://github.com/Nikhub7-dotcom/campaign-intelligence-copilot/actions) · [Mobile preview](docs/mobile.png)
 
+## Analyze your own campaigns
+
+Open **Analyze your own campaign CSV** on the dashboard. Download the blank template, export a single currency's data and select the file. Required columns are Campaign (or Ad Group), Impressions, Clicks, Cost (or Spend), and Revenue. Use plain nonnegative numbers, up to 20,000 rows, 1,000 groups and 2 MB. Totals use ratios of sums. Undefined ratios show a dash. Processing happens entirely in the tab and Clear removes the table. Questions in the separate report area always refer to the Kaggle dataset.
+
 The public demo lets you explore 51 saved reports generated from the original data. For free-text questions, start the FastAPI service below. Groq is optional.
 
 ![Monthly ROAS chart and analysis](docs/dashboard.png)
@@ -80,6 +84,12 @@ GitHub Actions tests PostgreSQL and builds a static snapshot with `python portfo
 After saving your Groq key and APP_TOKEN in .env, run `docker compose up -d --build` followed by `docker compose exec web python verify_groq.py`. The check fails if planning silently falls back to rules.
 
 Run `docker compose exec web python evaluate_groq.py` for the optional live evaluation. This uses provider quota. The script checks the same 12 cases and requires a Groq plan. It pauses between requests and retries a throttled case once. In an earlier burst test, 8 of 12 ran through Groq and four switched to local rules due to rate limits. The app exposes the selected mode and flags throttling. The test set is small and was used to refine the planner.
+
+## Model usage
+
+Standard reports and file analysis use no Groq calls. The live app offers an optional Ask Groq checkbox. A question uses one call to plan and may use one additional call for advice. Failed attempts count. The server reserves calls transactionally in the configured database, enforcing 4 per IP per rolling minute and 100 shared per rolling 24 hours. A blocked plan returns HTTP 429 with Retry-After. A blocked recommendation keeps the SQL result and retrieved notes. The browser offers standard reports when capacity is exhausted.
+
+Keep APP_TOKEN for a private server. To permit shared AI on a public server set PUBLIC_DEMO=1 and leave APP_TOKEN unset. Configure GROQ_API_KEY only in the server secret store. Forwarded addresses are trusted only behind the configured hosting proxy. The ledger holds hashed addresses and timestamps. Use persistent PostgreSQL to retain the limit across redeployments. Replacing an ephemeral SQLite database resets the usage counters.
 
 ## Cloud deployment
 

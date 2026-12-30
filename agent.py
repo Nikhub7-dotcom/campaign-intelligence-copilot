@@ -9,6 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, ConfigDict
 from rank_bm25 import BM25Okapi
 
+from budget import BudgetExceeded, reserve
 from db import months, metrics, report
 
 
@@ -25,6 +26,9 @@ class Plan(Intent):
 
 class State(TypedDict, total=False):
     question: str
+    visitor: str
+    use_ai: bool
+    retry_after: int
     plan: Plan
     mode: str
     data: dict
@@ -83,7 +87,8 @@ def classify(s):
     if len(named) > 1:
         raise ValueError("Choose one month or compare all months.")
     reason = ""
-    if model:
+    if model and s.get("use_ai", True):
+        reserve(s.get("visitor", "cli"))
         try:
             plan = model.with_structured_output(Intent, method="json_schema", strict=True).invoke([
                 ("system", "Plan one advertising report. Use strategy for definitions, hybrid "
@@ -98,7 +103,7 @@ def classify(s):
             return {"plan": plan, "mode": "Groq"}
         except Exception as exc:
             reason = type(exc).__name__
-    return {"plan": local(s["question"]), "fallback_reason": reason, "mode": "Rules fallback" if model else "Rules"}
+    return {"plan": local(s["question"]), "fallback_reason": reason, "mode": "Rules fallback" if reason else "Rules"}
 
 
 def retrieve(s):
@@ -138,12 +143,15 @@ def analyze(s):
         result = "No measurable results for that selection."
     if s["mode"] == "Groq" and evidence and rows:
         try:
+            reserve(s.get("visitor", "cli"))
             advice = model.invoke([
                 ("system", "Write one specific next experiment based only on this measured "
                  "summary and playbook. One short sentence without digits, dates, numbers or percentages. Do not claim causality."),
                 ("human", result + " " + evidence)]).content
             if isinstance(advice, str) and advice.strip() and not re.search(r"\d", advice):
                 return {"answer": result + " " + advice, "recommendation_mode": "Groq"}
+        except BudgetExceeded as exc:
+            return {"answer": result + " " + evidence, "retry_after": exc.seconds}
         except Exception:
             pass
     return {"answer": (result + " " + evidence).strip()}

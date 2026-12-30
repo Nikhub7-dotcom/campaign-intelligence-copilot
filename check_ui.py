@@ -19,5 +19,13 @@ with sync_playwright() as pw:
         page.locator("#examples button").last.click()
         page.wait_for_selector("article", state="hidden")
         assert "6268637" in page.locator("#source a").first.get_attribute("href")
+        page.locator("#tools summary").click()
+        page.locator("#csv").set_input_files("final_shop_6modata.csv")
+        page.wait_for_selector("#analysis td")
+        assert "190 records" in page.locator("#message").inner_text()
+        assert "635,372.00" in page.locator("#analysis").inner_text()
+        assert page.locator("#analysis tr").count() == 42
+        page.locator("#clear").click()
+        assert not page.locator("#analysis tr").count()
         page.close()
     browser.close()
